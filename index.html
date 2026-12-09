@@ -375,6 +375,14 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .bk .t{flex:1;font-size:15px}
 .bk .t small{display:block;font-size:12px;color:var(--label2);margin-top:2px}
 .bk button{flex:0 0 auto;background:rgba(0,122,255,.12);color:var(--blue);font-size:13px;font-weight:600;padding:7px 11px;border-radius:9px}
+.bk button.bkx{background:var(--fill);color:var(--label3);font-size:17px;line-height:1;width:32px;height:32px;padding:0;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.bk button.bkx:active{background:rgba(255,59,48,.14);color:var(--red)}
+.bkhead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.bkhead h2{flex:1;margin:0}
+.bkhead button{font-size:12.5px;color:var(--blue);font-weight:600;padding:4px 2px;white-space:nowrap}
+.bkhead button:active{opacity:.5}
+.cfb.col{flex-direction:column}
+.bkmore{display:block;width:100%;text-align:center;padding:11px;font-size:13px;color:var(--label3)}
 .schip{font-size:10.5px;font-weight:600;padding:2px 6px;border-radius:99px;background:var(--fill);color:var(--label2);white-space:nowrap}
 .schip.on{background:rgba(0,122,255,.12);color:#0062CC}
 .bahead{font-size:11.5px;color:var(--label2);padding:17px 0 3px;border-top:.5px solid var(--sep);margin-top:8px}
@@ -514,7 +522,9 @@ body.ro .tsk .tt,body.ro .row .t{pointer-events:none}
     </div>
 
   <div id="tab-place" class="hide">
-    <div class="grp hide" id="gBack"><h2 id="backTitle">아직 안 끝난 일</h2>
+    <div class="grp hide" id="gBack">
+      <div class="bkhead"><h2 id="backTitle">아직 안 끝난 일</h2><button id="bkClean">오래된 것 정리</button></div>
+      <div id="bkBar"></div>
       <div class="list" id="backlog"></div></div>
     <div class="grp"><h2>할 일 넣기</h2>
       <div class="addwrap">
@@ -934,10 +944,46 @@ function backlog(){
   $('#gBack').classList.toggle('hide',!out.length);
   if(!out.length)return;
   $('#backTitle').textContent='아직 안 끝난 일 '+out.length+'건';
-  $('#backlog').innerHTML=out.slice(-40).reverse().map(({wk,i})=>
-    '<div class="bk"><span class="pl '+i.place+'">'+i.place+'</span>'+
+  const old=out.filter(o=>o.wk<shift(S.cur,-4)).length;
+  $('#bkClean').classList.toggle('hide',!old);
+  $('#bkClean').textContent=old+'건 정리';
+  const L=out.slice(-bkShow).reverse();
+  $('#backlog').innerHTML=L.map(({wk,i})=>
+    '<div class="bk" data-bkrow="'+i.id+'"><span class="pl '+i.place+'">'+i.place+'</span>'+
     '<span class="t">'+esc(i.title)+'<small>'+wkLabel(wk)+[i.cat,i.sub,i.carry?i.carry+'주 밀림':''].filter(Boolean).map(x=>' · '+x).join('')+'</small></span>'+
-    '<button data-pull="'+i.id+'" data-pwk="'+wk+'">이번 주로</button></div>').join('');
+    '<button data-pull="'+i.id+'" data-pwk="'+wk+'">이번 주로</button>'+
+    '<button class="bkx" data-bkx="'+i.id+'" data-bkw="'+wk+'" aria-label="치우기">×</button></div>').join('')+
+    (out.length>L.length?'<button class="bkmore" id="bkMore">+ '+(out.length-L.length)+'건 더 보기</button>':'');
+  if($('#bkMore'))$('#bkMore').onclick=()=>{bkShow+=40;backlog()};
+  $('#bkClean').onclick=()=>{
+    $('#bkBar').innerHTML='<div class="confirm"><b>4주 넘게 안 끝난 일 '+old+'건</b>'+
+      '<span>안 하기로 하면 이 목록에서만 내려갑니다. 그 주의 계획 기록은 남아서 월간 결산 숫자는 그대로입니다.</span>'+
+      '<div class="cfb"><button data-bcx="1">취소</button><button class="go" data-bcy="1">'+old+'건 안 하기로 함</button></div></div>';
+    tap();
+    $('#bkBar').querySelector('[data-bcx]').onclick=()=>{$('#bkBar').innerHTML='';tap()};
+    $('#bkBar').querySelector('[data-bcy]').onclick=()=>{
+      let n=0;const cut=shift(S.cur,-4);
+      Object.keys(S.weeks).filter(wk=>wk<cut).forEach(wk=>(S.weeks[wk].items||[]).forEach(i=>{
+        if(i.kind==='adhoc'||i.kind==='daily'||i.done||i.moved)return;i.moved=true;n++}));
+      $('#bkBar').innerHTML='';save();tap();render();setTimeout(()=>toast(n+'건을 정리했습니다',null),60)}};
+}
+let bkShow=40;
+function bkAsk(id,wk){
+  const W=S.weeks[wk];if(!W)return;
+  const i=(W.items||[]).find(x=>x.id===id);if(!i)return;
+  const row=$('#backlog').querySelector('[data-bkrow="'+id+'"]');if(!row)return;
+  row.outerHTML='<div class="confirm" data-bkrow="'+id+'"><b>“'+esc(i.title)+'”</b>'+
+    '<span>안 하기로 하면 목록에서만 내려가고, '+wkLabel(wk)+' 계획 기록은 남습니다. 기록까지 지우면 월간 결산 숫자에서도 빠집니다.</span>'+
+    '<div class="cfb col"><button data-bkc="1">취소</button>'+
+    '<button data-bks="'+id+'" data-bkw="'+wk+'">안 하기로 함</button>'+
+    '<button class="go" data-bkd="'+id+'" data-bkw="'+wk+'">기록까지 삭제</button></div></div>';
+  const box=$('#backlog').querySelector('[data-bkrow="'+id+'"]');
+  box.querySelector('[data-bkc]').onclick=()=>{tap();backlog()};
+  box.querySelector('[data-bks]').onclick=()=>{i.moved=true;save();tap();backlog();
+    setTimeout(()=>toast('목록에서 내렸습니다 · 계획 기록은 남습니다',null),40)};
+  box.querySelector('[data-bkd]').onclick=()=>{
+    const k=(W.items||[]).findIndex(x=>x.id===id);if(k>=0)W.items.splice(k,1);
+    save();tap();render();setTimeout(()=>toast('기록까지 삭제했습니다',null),40)};
 }
 let setCat=CATS[0],setMode='sub';
 function setSheet(){
@@ -1253,6 +1299,7 @@ document.addEventListener('click',e=>{
   if(b.dataset.fin){const i=find(b.dataset.fin);
     if(i.kind==='event'){if(i.done){i.done=false;i.prog=0;i.feel=null;i.busy=null}else{i.done=true;i.prog=100;i.feel='same';i.busy='some'}tap();render();return}
     progSheet(i);return}
+  if(b.dataset.bkx){bkAsk(b.dataset.bkx,b.dataset.bkw);return}
   if(b.dataset.pull){const src=(S.weeks[b.dataset.pwk]||{items:[]}).items.find(i=>i.id===b.dataset.pull);
     if(!src)return;src.moved=true;
     const n={...src,id:uid(),moved:false,done:false,prog:0,feel:null,busy:null,carry:(src.carry||0)+1,day:null,dayEnd:null};
